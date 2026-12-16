@@ -1,13 +1,11 @@
 package fr.husi.ui
 
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import dev.chrisbanes.haze.hazeSource
@@ -26,7 +24,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.unit.dp
 import com.mikepenz.aboutlibraries.entity.Library
 import com.mikepenz.aboutlibraries.ui.compose.m3.LibrariesContainer
 import com.mikepenz.aboutlibraries.ui.compose.produceLibraries
@@ -37,6 +34,9 @@ import fr.husi.compose.SimpleIconButton
 import fr.husi.compose.SimpleTopAppBar
 import fr.husi.compose.TextButton
 import fr.husi.compose.fadingEdge
+import fr.husi.compose.safeDrawingInsets
+import fr.husi.compose.scaffoldContentWindowInsets
+import fr.husi.compose.theme.HusiScrollbarDefaults
 import fr.husi.compose.withNavigation
 import fr.husi.ktx.emptyAsNull
 import fr.husi.resources.Res
@@ -45,7 +45,6 @@ import fr.husi.resources.back
 import fr.husi.resources.copyright
 import fr.husi.resources.ok
 import fr.husi.resources.oss_licenses
-import io.github.oikvpqya.compose.fastscroller.material3.defaultMaterialScrollbarStyle
 import io.github.oikvpqya.compose.fastscroller.rememberScrollbarAdapter
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.vectorResource
@@ -54,7 +53,7 @@ import org.jetbrains.compose.resources.vectorResource
 fun LibrariesScreen(
     onBackPress: () -> Unit,
 ) {
-    val windowInsets = WindowInsets.safeDrawing
+    val windowInsets = safeDrawingInsets()
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     val hazeState = rememberHazeState()
     val listState = rememberLazyListState()
@@ -67,6 +66,7 @@ fun LibrariesScreen(
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
+        contentWindowInsets = scaffoldContentWindowInsets(),
         topBar = {
             SimpleTopAppBar(
                 hazeState = hazeState,
@@ -104,7 +104,7 @@ fun LibrariesScreen(
                     } else {
                         val url = library.licenses.firstOrNull()?.url
                         if (!url.isNullOrBlank()) {
-                            runCatching { uriHandler.openUri(url) }
+                            val _ = runCatching { uriHandler.openUri(url) }
                         }
                     }
                     true
@@ -115,9 +115,7 @@ fun LibrariesScreen(
                     .padding(contentPadding)
                     .fillMaxHeight(),
                 adapter = rememberScrollbarAdapter(scrollState = listState),
-                style = defaultMaterialScrollbarStyle().copy(
-                    thickness = 12.dp,
-                ),
+                style = HusiScrollbarDefaults.style(),
             )
         }
     }

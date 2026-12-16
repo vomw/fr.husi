@@ -13,7 +13,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import org.koin.core.context.GlobalContext
 
 class ProxyInstance(profile: ProxyEntity, var service: BaseService.Interface? = null) :
@@ -35,8 +34,8 @@ class ProxyInstance(profile: ProxyEntity, var service: BaseService.Interface? = 
 
     override suspend fun init() {
         super.init()
-        pluginConfigs.forEach { (_, plugin) ->
-            val (_, content) = plugin
+        pluginConfigs.forEach { [_, plugin] ->
+            (val content) = plugin
             Logs.d(content)
         }
     }
@@ -60,12 +59,19 @@ class ProxyInstance(profile: ProxyEntity, var service: BaseService.Interface? = 
         }
     }
 
+    suspend fun shutdown() {
+        super.close()
+        try {
+            trafficLooper?.stop()
+        } finally {
+            trafficLooper = null
+            looperScope.cancel()
+        }
+    }
+
     override fun close() {
         super.close()
-        runBlocking {
-            trafficLooper?.stop()
-            trafficLooper = null
-        }
+        trafficLooper = null
         looperScope.cancel()
     }
 }

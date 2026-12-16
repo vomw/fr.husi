@@ -10,17 +10,16 @@ import androidx.compose.runtime.Stable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.android.tools.smali.dexlib2.dexbacked.DexBackedDexFile
-import fr.husi.ktx.Logs
 import fr.husi.core.CoreClient
 import fr.husi.core.CoreRpcException
+import fr.husi.ktx.Logs
 import fr.husi.utils.PackageCache
-import java.io.File
-import java.util.zip.ZipFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import org.koin.core.context.GlobalContext
+import java.util.zip.ZipFile
 
 @Immutable
 internal data class VPNScannerUiState(
@@ -96,27 +95,19 @@ internal class VPNScannerScreenViewModel(
      * Scroll in the LazyColumn will load icons frequently, so we cache them here.
      */
     private val iconCache = mutableMapOf<String, Drawable>()
-    private fun loadIcon(
-        packageManager: PackageManager,
-        packageName: String,
-        applicationInfo: android.content.pm.ApplicationInfo,
-    ): Drawable {
-        return iconCache[packageName] ?: applicationInfo.loadIcon(packageManager).also { icon ->
-            iconCache[packageName] = icon
+    private fun loadIcon(packageManager: PackageManager, packageInfo: PackageInfo): Drawable {
+        return iconCache.getOrPut(packageInfo.packageName) {
+            packageInfo.applicationInfo!!.loadIcon(packageManager)
         }
     }
 
     private suspend fun scanVPN0(packageManager: PackageManager) {
         uiState.emit(uiState.value.copy(appInfos = emptyList(), progress = 0f))
-        val flag =
-            PackageManager.GET_SERVICES or if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                PackageManager.MATCH_UNINSTALLED_PACKAGES
-            } else {
-                @Suppress("DEPRECATION")
-                PackageManager.GET_UNINSTALLED_PACKAGES
-            }
+        val flag = PackageManager.GET_SERVICES or PackageManager.MATCH_UNINSTALLED_PACKAGES
         val installedPackages = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            packageManager.getInstalledPackages(PackageManager.PackageInfoFlags.of(flag.toLong()))
+            packageManager.getInstalledPackages(
+                PackageManager.PackageInfoFlags.of(flag.toLong()),
+            )
         } else {
             packageManager.getInstalledPackages(flag)
         }
@@ -128,22 +119,19 @@ internal class VPNScannerScreenViewModel(
             }
 
         val foundApps = mutableListOf<AppInfo>()
-        for ((i, packageInfo) in vpnAppList.withIndex()) {
-            val applicationInfo = packageInfo.applicationInfo ?: continue
-            val appInfo = runCatching {
-                AppInfo(
-                    packageInfo = packageInfo,
-                    label = PackageCache.loadLabel(packageManager, packageInfo.packageName),
-                    icon = loadIcon(packageManager, packageInfo.packageName, applicationInfo),
-                    vpnType = VPNType(
-                        appType = getVPNAppType(applicationInfo),
-                        coreType = getVPNCoreType(packageInfo),
-                    ),
-                )
-            }.getOrElse { error ->
-                Logs.d("Skip unavailable VPN package ${packageInfo.packageName}", error)
-                null
-            } ?: continue
+        for ([i, packageInfo] in vpnAppList.withIndex()) {
+            val appType = runCatching { getVPNAppType(packageInfo) }.getOrNull()
+            val coreType = getVPNCoreType(packageInfo)
+
+            val appInfo = AppInfo(
+                packageInfo = packageInfo,
+                label = PackageCache.loadLabel(packageManager, packageInfo.packageName),
+                icon = loadIcon(packageManager, packageInfo),
+                vpnType = VPNType(
+                    appType = appType,
+                    coreType = coreType,
+                ),
+            )
             foundApps.add(appInfo)
             val progress = ((i + 1).toDouble() / vpnAppList.size.toDouble()).toFloat()
             uiState.emit(uiState.value.copy(appInfos = foundApps.toList(), progress = progress))
@@ -154,13 +142,13 @@ internal class VPNScannerScreenViewModel(
         uiState.emit(uiState.value.copy(progress = null))
     }
 
-    private fun getVPNAppType(applicationInfo: android.content.pm.ApplicationInfo): String? {
-        ZipFile(File(applicationInfo.publicSourceDir)).use { packageFile ->
+    private fun getVPNAppType(packageInfo: PackageInfo): String? {
+        ZipFile(packageInfo.applicationInfo!!.publicSourceDir).use { packageFile ->
             var type: String? = null
             for (packageEntry in packageFile.entries()) {
                 if (
-                    !(packageEntry.name.startsWith("classes") &&
-                            packageEntry.name.endsWith(".dex"))
+                    !(packageEntry.name.startsWith("classes")
+                        && packageEntry.name.endsWith(".dex"))
                 ) {
                     continue
                 }
@@ -221,6 +209,6 @@ internal class VPNScannerScreenViewModel(
             Logs.d("read VPN core of ${packageInfo.packageName}", e)
             null
         } ?: return null
-        return VPNCoreType(vpnType.coreType, vpnType.corePath, vpnType.goVersion)
+        return VPNCoreType(vpnType.core_type, vpnType.core_path, vpnType.go_version)
     }
 }

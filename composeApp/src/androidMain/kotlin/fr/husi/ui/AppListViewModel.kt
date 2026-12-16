@@ -38,9 +38,9 @@ internal class AppListViewModel(
             uiState.update { it.copy(isLoading = true, apps = emptyList()) }
             proxiedUids.clear()
             val cachedApps = cachedApps
-            for ((packageName, packageInfo) in cachedApps) {
+            for ([packageName, packageInfo] in cachedApps) {
                 if (packages.contains(packageName)) {
-                    packageInfo.applicationInfo?.uid?.let(proxiedUids::add)
+                    proxiedUids.add(packageInfo.applicationInfo!!.uid)
                 }
             }
             reload(cachedApps)
@@ -72,8 +72,8 @@ internal class AppListViewModel(
     }
 
     fun allPackages(): ArrayList<String> {
-        return cachedApps.mapNotNullTo(ArrayList()) { (packageName, packageInfo) ->
-            val uid = packageInfo.applicationInfo?.uid ?: return@mapNotNullTo null
+        return cachedApps.mapNotNullTo(ArrayList()) { [packageName, packageInfo] ->
+            val uid = packageInfo.applicationInfo!!.uid
             if (uid in proxiedUids) packageName else null
         }
     }

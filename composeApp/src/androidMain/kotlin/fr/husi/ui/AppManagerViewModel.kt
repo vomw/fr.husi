@@ -6,7 +6,8 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.lifecycle.viewModelScope
 import fr.husi.database.DataStore
-import fr.husi.ktx.Logs
+import fr.husi.database.preference.getBlocking
+import fr.husi.database.preference.setBlocking
 import fr.husi.utils.AppScanner
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -67,11 +68,11 @@ internal class AppManagerViewModel(
         }
         viewModelScope.launch(singleThreadContext) {
             DataStore.packages.flow().collect { packages ->
-                    proxiedUids.clear()
-                    val cachedApps = cachedApps
-                    for ((packageName, packageInfo) in cachedApps) {
-                        if (packages.contains(packageName)) {
-                            packageInfo.applicationInfo?.uid?.let(proxiedUids::add)
+                proxiedUids.clear()
+                val cachedApps = cachedApps
+                for ([packageName, packageInfo] in cachedApps) {
+                    if (packages.contains(packageName)) {
+                        proxiedUids.add(packageInfo.applicationInfo!!.uid)
                     }
                 }
                 reload(cachedApps)
@@ -119,7 +120,7 @@ internal class AppManagerViewModel(
             }
             try {
                 val chinaAppByUid = scanConcurrently(cachedApps)
-                for ((uid, isChinaApp) in chinaAppByUid) {
+                for ([uid, isChinaApp] in chinaAppByUid) {
                     if (isChinaApp == bypass) {
                         proxiedUids.add(uid)
                     } else {
@@ -139,29 +140,19 @@ internal class AppManagerViewModel(
         val scanDispatcher = Dispatchers.IO.limitedParallelism(
             Runtime.getRuntime().availableProcessors(),
         )
-        apps.mapNotNull { (packageName, packageInfo) ->
-            val applicationInfo = packageInfo.applicationInfo ?: return@mapNotNull null
-            async<Pair<Int, Boolean>?>(scanDispatcher) {
-                val scanResult = runCatching {
-                    AppScanner.isChinaApp(packageName, packageManager)
-                }
-                val isChinaApp = scanResult.getOrNull() ?: run {
-                    Logs.d(
-                        "Skip unavailable package $packageName",
-                        requireNotNull(scanResult.exceptionOrNull()),
-                    )
-                    return@async null
-                }
+        apps.map { [packageName, packageInfo] ->
+            async(scanDispatcher) {
+                val isChinaApp = AppScanner.isChinaApp(packageName, packageManager)
                 uiState.update { state ->
-                    val scanned = state.scanned.orEmpty() + packageName
+                    val scanned = state.scanned!! + packageName
                     state.copy(
                         scanned = scanned,
                         scanProcess = scanned.size.toFloat() / apps.size,
                     )
                 }
-                applicationInfo.uid to isChinaApp
+                packageInfo.applicationInfo!!.uid to isChinaApp
             }
-        }.awaitAll().filterNotNull()
+        }.awaitAll()
     }
 
     fun cancelScan() {
@@ -172,7 +163,7 @@ internal class AppManagerViewModel(
     private suspend fun writeToDataStore() {
         DataStore.packages.set(
             cachedApps.values.asSequence()
-                .filter { it.applicationInfo?.uid in proxiedUids }
+                .filter { it.applicationInfo!!.uid in proxiedUids }
                 .map { it.packageName }
                 .toCollection(LinkedHashSet()),
         )

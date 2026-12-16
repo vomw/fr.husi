@@ -1,5 +1,6 @@
 package fr.husi.ui.settings
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -30,6 +31,7 @@ import fr.husi.compose.collectAsStateWithLifecycle
 import fr.husi.compose.material3.Text
 import fr.husi.compose.preferenceGroup
 import fr.husi.database.DataStore
+import fr.husi.database.preference.setBlocking
 import fr.husi.ktx.Logs
 import fr.husi.ktx.readableMessage
 import fr.husi.permission.AppPermission
@@ -67,7 +69,7 @@ import fr.husi.resources.public_icon
 import fr.husi.resources.security
 import fr.husi.resources.update
 import fr.husi.ui.AppUpdateDialog
-import fr.husi.ui.LocalSnackbarEmitter
+import fr.husi.compose.LocalSnackbarEmitter
 import fr.husi.ui.StringOrRes
 import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDate
@@ -139,7 +141,7 @@ private fun AppUpdateSettingsGroup() {
         summary = { Text(stringResource(Res.string.app_update_auto_check_sum)) },
     )
 
-    if (autoCheck) {
+    AnimatedVisibility(visible = autoCheck) {
         SwitchPreference(
             value = onlyWhenConnected,
             onValueChange = { DataStore.appUpdateOnlyWhenConnected.setBlocking(it) },

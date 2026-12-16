@@ -1,39 +1,35 @@
-@file:OptIn(
-    ExperimentalMaterial3ExpressiveApi::class,
-    ExperimentalMaterial3Api::class,
-)
-
 package fr.husi.ui.dashboard
+
+import fr.husi.tailscale.TailscaleEndpointState
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CheckableDropdownMenuItem
 import androidx.compose.material3.DropdownMenuGroup
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExpandedFullScreenSearchBar
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SearchBarDefaults
 import androidx.compose.material3.SearchBarValue
+import androidx.compose.material3.SelectableDropdownMenuItem
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.material3.rememberSearchBarState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,8 +41,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.max
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import fr.husi.TrafficSortMode
@@ -60,15 +56,14 @@ import fr.husi.compose.DropdownMenuSectionHeader
 import fr.husi.compose.SagerFabClearance
 import fr.husi.compose.SimpleIconButton
 import fr.husi.compose.TextButton
-import fr.husi.compose.collapseImmediately
-import fr.husi.compose.material3.Checkbox
 import fr.husi.compose.material3.Icon
 import fr.husi.compose.material3.PrimaryTabRow
 import fr.husi.compose.material3.ScrollableDropdownMenuPopup
 import fr.husi.compose.material3.Tab
 import fr.husi.compose.material3.Text
 import fr.husi.compose.paddingHorizontal
-import fr.husi.core.remote.RemoteControlManager
+import fr.husi.compose.safeDrawingInsets
+import fr.husi.compose.scaffoldContentWindowInsets
 import fr.husi.resources.Res
 import fr.husi.resources.active
 import fr.husi.resources.ascending
@@ -117,51 +112,45 @@ import fr.husi.resources.switch_search_mode
 import fr.husi.resources.traffic_connections
 import fr.husi.resources.traffic_status
 import fr.husi.resources.warning_amber
-import fr.husi.ui.LocalSnackbarEmitter
-import fr.husi.ui.RouteSettingsUiState
+import fr.husi.compose.LocalSnackbarEmitter
 import fr.husi.ui.StringOrRes
-import fr.husi.ui.openconnect.OpenConnectAuthController
-import fr.husi.ui.openvpn.OpenVPNAuthController
-import fr.husi.ui.remote.RemoteSessionBanner
-import fr.husi.ui.remote.RemoteTargetMenuSection
+import fr.husi.ui.openconnect.OpenConnectAuthActions
+import fr.husi.ui.openvpn.OpenVPNAuthActions
+import fr.husi.vpn.IKEv2EndpointState
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.vectorResource
-import org.koin.compose.koinInject
 
-private const val PAGE_STATUS = 0
-private const val PAGE_CONNECTIONS = 1
-private const val PAGE_PROXY_SET = 2
+internal enum class DashboardPage {
+    Stats,
+    Connections,
+    ProxySet,
+}
 
 @Composable
-fun DashboardScreen(
+internal fun DashboardContent(
     modifier: Modifier = Modifier,
-    openConnectController: OpenConnectAuthController,
-    openVPNController: OpenVPNAuthController,
-    openRouteSettings: (RouteSettingsUiState) -> Unit,
-    onOpenRemoteControl: () -> Unit,
+    dashboardViewModel: DashboardPresenter,
+    openConnectController: OpenConnectAuthActions,
+    openVPNController: OpenVPNAuthActions,
+    onCreateRoute: ((Set<ConnectionFields>, ConnectionDetailState) -> Unit)? = null,
+    targetMenu: @Composable (groupCount: Int, dismiss: () -> Unit) -> Unit,
     onOpenTailscaleEndpoint: (String) -> Unit,
+    tailscaleEndpoints: List<TailscaleEndpointState>,
+    ikev2Endpoints: List<IKEv2EndpointState> = emptyList(),
+    targetConnected: Boolean,
+    remoteSessionKey: Long?,
+    remoteBanner: @Composable () -> Unit,
+    page: DashboardPage? = null,
 ) {
     val scope = rememberCoroutineScope()
     val snackbar = LocalSnackbarEmitter.current
-    val loadPlatformNetworkInfo = rememberLoadPlatformNetworkInfo()
 
     val pagerState = rememberPagerState(
-        initialPage = 0,
-        pageCount = { 3 },
+        pageCount = { DashboardPage.entries.size },
     )
 
-    val remoteControl = koinInject<RemoteControlManager>()
-    val dashboardViewModel: DashboardViewModel =
-        viewModel {
-            DashboardViewModel(
-                loadPlatformNetworkInfo = loadPlatformNetworkInfo,
-                remoteControl = remoteControl,
-            )
-        }
     val uiState by dashboardViewModel.uiState.collectAsStateWithLifecycle()
-    val remoteSession by remoteControl.session.collectAsStateWithLifecycle()
-    val targetConnected by remoteControl.targetConnected.collectAsStateWithLifecycle()
     var isOverflowMenuExpanded by remember { mutableStateOf(false) }
     var showResetAlert by remember { mutableStateOf(false) }
     var isEditingDashboard by remember { mutableStateOf(false) }
@@ -169,8 +158,9 @@ fun DashboardScreen(
         isEditingDashboard = false
     }
     val focusManager = LocalFocusManager.current
-    val isConnectionsPage = pagerState.currentPage == PAGE_CONNECTIONS
-    val isProxySetPage = pagerState.currentPage == PAGE_PROXY_SET
+    val currentPage = page ?: DashboardPage.entries[pagerState.currentPage]
+    val isConnectionsPage = currentPage == DashboardPage.Connections
+    val isProxySetPage = currentPage == DashboardPage.ProxySet
 
     val searchBarState = rememberSearchBarState()
     val proxySetSearchBarState = rememberSearchBarState()
@@ -192,7 +182,7 @@ fun DashboardScreen(
                         contentDescription = stringResource(Res.string.cancel),
                         onClick = {
                             dashboardViewModel.clearSearchQuery()
-                            scope.launch { searchBarState.collapseImmediately() }
+                            scope.launch { searchBarState.animateToCollapsed() }
                         },
                     )
                 }
@@ -235,7 +225,7 @@ fun DashboardScreen(
                         contentDescription = stringResource(Res.string.cancel),
                         onClick = {
                             dashboardViewModel.clearProxySetSearch()
-                            scope.launch { proxySetSearchBarState.collapseImmediately() }
+                            scope.launch { proxySetSearchBarState.animateToCollapsed() }
                         },
                     )
                 }
@@ -244,13 +234,15 @@ fun DashboardScreen(
             },
         )
     }
-    val windowInsets = WindowInsets.safeDrawing
+    val windowInsets = safeDrawingInsets()
 
-    LaunchedEffect(pagerState.currentPage) {
-        if (pagerState.currentPage != PAGE_STATUS) isEditingDashboard = false
-        if (pagerState.currentPage != PAGE_PROXY_SET) {
+    LaunchedEffect(currentPage) {
+        if (currentPage != DashboardPage.Stats) {
+            isEditingDashboard = false
+        }
+        if (currentPage != DashboardPage.ProxySet) {
             dashboardViewModel.clearProxySetSearch()
-            proxySetSearchBarState.collapseImmediately()
+            proxySetSearchBarState.animateToCollapsed()
         }
     }
 
@@ -269,17 +261,24 @@ fun DashboardScreen(
 
     LaunchedEffect(uiState.proxySetQuery.searchingProxyGroup) {
         if (uiState.proxySetQuery.searchingProxyGroup != null) {
-            proxySetSearchBarState.collapseImmediately()
+            proxySetSearchBarState.animateToCollapsed()
         }
     }
 
-    DisposableEffect(dashboardViewModel) {
-        onDispose { dashboardViewModel.setDashboardActive(false) }
+    var isResumed by remember { mutableStateOf(false) }
+    LifecycleResumeEffect(dashboardViewModel) {
+        isResumed = true
+        dashboardViewModel.setDashboardActive(true)
+        onPauseOrDispose {
+            isResumed = false
+            dashboardViewModel.setDashboardActive(false)
+        }
     }
 
-    LaunchedEffect(remoteSession?.server?.id, targetConnected) {
-        dashboardViewModel.initialize(targetConnected)
-        dashboardViewModel.setDashboardActive(true)
+    LaunchedEffect(isResumed, remoteSessionKey, targetConnected) {
+        if (isResumed) {
+            dashboardViewModel.initialize(targetConnected)
+        }
     }
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     val hazeState = rememberHazeState()
@@ -288,6 +287,7 @@ fun DashboardScreen(
         modifier = modifier
             .fillMaxSize()
             .nestedScroll(scrollBehavior.nestedScrollConnection),
+        contentWindowInsets = scaffoldContentWindowInsets(),
         topBar = {
             CapsuleHeader(
                 hazeState = hazeState,
@@ -336,17 +336,12 @@ fun DashboardScreen(
                                             expanded = isOverflowMenuExpanded,
                                             onDismissRequest = { isOverflowMenuExpanded = false },
                                         ) {
-                                            RemoteTargetMenuSection(
-                                                groupIndex = 0,
-                                                groupCount = 4,
-                                                onManage = onOpenRemoteControl,
-                                                onDismiss = { isOverflowMenuExpanded = false },
-                                            )
+                                            targetMenu(4) { isOverflowMenuExpanded = false }
                                             DropdownMenuGroup(
                                                 shapes = MenuDefaults.groupShape(1, 4),
                                             ) {
                                                 DropdownMenuSectionHeader(stringResource(Res.string.sort))
-                                                DropdownMenuItem(
+                                                SelectableDropdownMenuItem(
                                                     selected = !uiState.isDescending,
                                                     onClick = {
                                                         dashboardViewModel.setSortDescending(false)
@@ -355,7 +350,7 @@ fun DashboardScreen(
                                                     text = { Text(stringResource(Res.string.ascending)) },
                                                     shapes = MenuDefaults.itemShape(0, 2),
                                                 )
-                                                DropdownMenuItem(
+                                                SelectableDropdownMenuItem(
                                                     selected = uiState.isDescending,
                                                     onClick = {
                                                         dashboardViewModel.setSortDescending(true)
@@ -373,7 +368,7 @@ fun DashboardScreen(
                                             ) {
                                                 DropdownMenuSectionHeader(stringResource(Res.string.sort_mode))
                                                 val sortModes = TrafficSortMode.values
-                                                for ((i, sortMode) in sortModes.withIndex()) {
+                                                for ([i, sortMode] in sortModes.withIndex()) {
                                                     val text = when (sortMode) {
                                                         TrafficSortMode.START -> Res.string.by_time
                                                         TrafficSortMode.INBOUND -> Res.string.by_inbound
@@ -386,10 +381,10 @@ fun DashboardScreen(
                                                         TrafficSortMode.MATCHED_RULE -> Res.string.by_matched_rule
                                                         else -> throw IllegalArgumentException("$sortMode impossible")
                                                     }
-                                                    DropdownMenuItem(
+                                                    CheckableDropdownMenuItem(
                                                         checked = sortMode == uiState.sortMode,
                                                         onCheckedChange = {
-                                                            if (!it) return@DropdownMenuItem
+                                                            if (!it) return@CheckableDropdownMenuItem
                                                             isOverflowMenuExpanded = false
                                                             dashboardViewModel.setSortMode(sortMode)
                                                         },
@@ -408,31 +403,17 @@ fun DashboardScreen(
                                                 shapes = MenuDefaults.groupShape(3, 4),
                                             ) {
                                                 DropdownMenuSectionHeader(stringResource(Res.string.connection_status))
-                                                DropdownMenuItem(
+                                                CheckableDropdownMenuItem(
+                                                    checked = uiState.showActivate,
+                                                    onCheckedChange = dashboardViewModel::setQueryActivate,
                                                     text = { Text(stringResource(Res.string.active)) },
-                                                    onClick = {
-                                                        dashboardViewModel.setQueryActivate(!uiState.showActivate)
-                                                    },
-                                                    leadingIcon = {
-                                                        Checkbox(
-                                                            checked = uiState.showActivate,
-                                                            onCheckedChange = null,
-                                                        )
-                                                    },
-                                                    shape = MenuDefaults.itemShape(0, 2).shape,
+                                                    shapes = MenuDefaults.itemShape(0, 2),
                                                 )
-                                                DropdownMenuItem(
+                                                CheckableDropdownMenuItem(
+                                                    checked = uiState.showClosed,
+                                                    onCheckedChange = dashboardViewModel::setQueryClosed,
                                                     text = { Text(stringResource(Res.string.connection_status_closed)) },
-                                                    onClick = {
-                                                        dashboardViewModel.setQueryClosed(!uiState.showClosed)
-                                                    },
-                                                    leadingIcon = {
-                                                        Checkbox(
-                                                            checked = uiState.showClosed,
-                                                            onCheckedChange = null,
-                                                        )
-                                                    },
-                                                    shape = MenuDefaults.itemShape(1, 2).shape,
+                                                    shapes = MenuDefaults.itemShape(1, 2),
                                                 )
                                             }
                                         }
@@ -451,7 +432,7 @@ fun DashboardScreen(
                                 DashboardPageOverflowMenu(
                                     expanded = isOverflowMenuExpanded,
                                     onExpandedChange = { isOverflowMenuExpanded = it },
-                                    onOpenRemoteControl = onOpenRemoteControl,
+                                    targetMenu = targetMenu,
                                 ) { dismiss ->
                                     ProxySetOrderMenuItems(
                                         proxySetOrder = uiState.proxySetOrder,
@@ -469,7 +450,17 @@ fun DashboardScreen(
                         CapsuleTopBar(
                             hazeState = hazeState,
                             navigationIcon = null,
-                            title = { Text(stringResource(Res.string.menu_dashboard)) },
+                            title = {
+                                Text(
+                                    stringResource(
+                                        if (page == null) {
+                                            Res.string.menu_dashboard
+                                        } else {
+                                            Res.string.traffic_status
+                                        },
+                                    ),
+                                )
+                            },
                             actions = {
                                 if (isEditingDashboard) {
                                     CapsuleActionButton {
@@ -483,7 +474,7 @@ fun DashboardScreen(
                                 DashboardPageOverflowMenu(
                                     expanded = isOverflowMenuExpanded,
                                     onExpandedChange = { isOverflowMenuExpanded = it },
-                                    onOpenRemoteControl = onOpenRemoteControl,
+                                    targetMenu = targetMenu,
                                 ) { dismiss ->
                                     EditWidgetsMenuItem(
                                         isEditingDashboard = isEditingDashboard,
@@ -498,42 +489,33 @@ fun DashboardScreen(
                             scrollBehavior = scrollBehavior,
                         )
                     }
-                    RemoteSessionBanner(
-                        windowInsets = windowInsets.only(WindowInsetsSides.Horizontal),
-                        remoteControl = remoteControl,
-                    )
+                    remoteBanner()
 
-                    PrimaryTabRow(
-                        selectedTabIndex = pagerState.currentPage,
-                        containerColor = Color.Transparent,
-                    ) {
-                        Tab(
-                            text = { Text(stringResource(Res.string.traffic_status)) },
-                            selected = pagerState.currentPage == PAGE_STATUS,
-                            onClick = {
-                                scope.launch {
-                                    pagerState.scrollToPage(PAGE_STATUS)
-                                }
-                            },
-                        )
-                        Tab(
-                            text = { Text(stringResource(Res.string.traffic_connections)) },
-                            selected = pagerState.currentPage == PAGE_CONNECTIONS,
-                            onClick = {
-                                scope.launch {
-                                    pagerState.scrollToPage(PAGE_CONNECTIONS)
-                                }
-                            },
-                        )
-                        Tab(
-                            text = { Text(stringResource(Res.string.proxy_set)) },
-                            selected = pagerState.currentPage == PAGE_PROXY_SET,
-                            onClick = {
-                                scope.launch {
-                                    pagerState.scrollToPage(PAGE_PROXY_SET)
-                                }
-                            },
-                        )
+                    if (page == null) {
+                        PrimaryTabRow(
+                            selectedTabIndex = pagerState.currentPage,
+                            containerColor = Color.Transparent,
+                        ) {
+                            for ([index, tab] in DashboardPage.entries.withIndex()) {
+                                Tab(
+                                    text = {
+                                        Text(
+                                            stringResource(
+                                                when (tab) {
+                                                    DashboardPage.Stats -> Res.string.traffic_status
+                                                    DashboardPage.Connections -> Res.string.traffic_connections
+                                                    DashboardPage.ProxySet -> Res.string.proxy_set
+                                                },
+                                            ),
+                                        )
+                                    },
+                                    selected = currentPage == tab,
+                                    onClick = {
+                                        scope.launch { pagerState.animateScrollToPage(index) }
+                                    },
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -549,12 +531,11 @@ fun DashboardScreen(
                 .paddingHorizontal(innerPadding)
                 .hazeSource(hazeState),
         ) {
-            HorizontalPager(
-                state = pagerState,
-                modifier = Modifier.fillMaxSize(),
-            ) { page ->
-                when (page) {
-                    PAGE_STATUS -> DashboardStatusScreen(
+            val pageContent: @Composable (DashboardPage) -> Unit = { dashboardPage ->
+                when (dashboardPage) {
+                    DashboardPage.Stats -> DashboardStatusScreen(
+                        tailscaleEndpoints = tailscaleEndpoints,
+                        ikev2Endpoints = ikev2Endpoints,
                         uiState = uiState,
                         openConnectController = openConnectController,
                         openVPNController = openVPNController,
@@ -573,7 +554,7 @@ fun DashboardScreen(
                         onOpenTailscaleEndpoint = onOpenTailscaleEndpoint,
                     )
 
-                    PAGE_CONNECTIONS -> DashboardConnectionsScreen(
+                    DashboardPage.Connections -> DashboardConnectionsScreen(
                         uiState = uiState,
                         contentPadding = pageContentPadding,
                         resolveProcessInfo = dashboardViewModel::resolveProcessInfo,
@@ -583,20 +564,29 @@ fun DashboardScreen(
                         onConnectionClick = dashboardViewModel::selectConnection,
                     )
 
-                    PAGE_PROXY_SET -> DashboardProxySetScreen(
+                    DashboardPage.ProxySet -> DashboardProxySetScreen(
                         uiState = uiState,
                         contentPadding = pageContentPadding,
                         selectProxy = { group, proxy ->
                             dashboardViewModel.selectOutbound(group, proxy)
                         },
+                        clearFixedProxy = dashboardViewModel::clearFixedProxy,
                         urlTestForSingle = dashboardViewModel::urlTestForSingle,
                         urlTestForGroup = dashboardViewModel::urlTestForGroup,
                         groupSearchTextFieldState = dashboardViewModel.proxyGroupSearchTextFieldState,
                         openGroupSearch = dashboardViewModel::openProxyGroupSearch,
                         closeGroupSearch = dashboardViewModel::closeProxyGroupSearch,
                     )
-
-                    else -> error("impossible")
+                }
+            }
+            if (page != null) {
+                pageContent(page)
+            } else {
+                HorizontalPager(
+                    state = pagerState,
+                    modifier = Modifier.fillMaxSize(),
+                ) { index ->
+                    pageContent(DashboardPage.entries[index])
                 }
             }
         }
@@ -605,6 +595,7 @@ fun DashboardScreen(
     ExpandedFullScreenSearchBar(
         state = searchBarState,
         inputField = searchInputField,
+        windowInsets = { SearchBarDefaults.fullScreenWindowInsets.union(safeDrawingInsets()) },
     ) {
         DashboardConnectionsScreen(
             uiState = uiState,
@@ -629,10 +620,13 @@ fun DashboardScreen(
                 connection = connection,
                 resolveProcessInfo = dashboardViewModel::resolveProcessInfo,
                 closeConnection = dashboardViewModel::closeConnection,
+                blockSmartConnection = dashboardViewModel::blockSmartConnection,
                 onDismiss = { dashboardViewModel.selectConnection(null) },
-                openRouteSettings = { draft ->
-                    dashboardViewModel.selectConnection(null)
-                    openRouteSettings(draft)
+                openRouteSettings = onCreateRoute?.let { create ->
+                    { fields, selectedConnection ->
+                        dashboardViewModel.selectConnection(null)
+                        create(fields, selectedConnection)
+                    }
                 },
             )
         }
@@ -665,7 +659,7 @@ fun DashboardScreen(
 private fun CapsuleActionsScope.DashboardPageOverflowMenu(
     expanded: Boolean,
     onExpandedChange: (Boolean) -> Unit,
-    onOpenRemoteControl: () -> Unit,
+    targetMenu: @Composable (groupCount: Int, dismiss: () -> Unit) -> Unit,
     pageMenuGroup: @Composable (dismiss: () -> Unit) -> Unit,
 ) {
     val dismiss = { onExpandedChange(false) }
@@ -680,12 +674,7 @@ private fun CapsuleActionsScope.DashboardPageOverflowMenu(
                 expanded = expanded,
                 onDismissRequest = dismiss,
             ) {
-                RemoteTargetMenuSection(
-                    groupIndex = 0,
-                    groupCount = 2,
-                    onManage = onOpenRemoteControl,
-                    onDismiss = dismiss,
-                )
+                targetMenu(2, dismiss)
                 Spacer(modifier = Modifier.height(MenuDefaults.GroupSpacing))
                 DropdownMenuGroup(
                     shapes = MenuDefaults.groupShape(1, 2),
@@ -726,14 +715,14 @@ private fun ProxySetOrderMenuItems(
 ) {
     DropdownMenuSectionHeader(stringResource(Res.string.sort_mode))
     val orders = ProxySetOrder.values
-    for ((i, order) in orders.withIndex()) {
+    for ([i, order] in orders.withIndex()) {
         val text = when (order) {
             ProxySetOrder.ORIGIN -> Res.string.group_order_origin
             ProxySetOrder.BY_NAME -> Res.string.group_order_by_name
             ProxySetOrder.BY_DELAY -> Res.string.group_order_by_delay
             else -> continue
         }
-        DropdownMenuItem(
+        SelectableDropdownMenuItem(
             selected = proxySetOrder == order,
             onClick = { onSelect(order) },
             text = { Text(stringResource(text)) },

@@ -2,6 +2,7 @@ package fr.husi.ui
 
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.navigation3.runtime.result.LocalResultEventBus
 import fr.husi.compose.material3.Icon
 import fr.husi.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -18,7 +19,6 @@ import fr.husi.resources.clear_selections
 import fr.husi.resources.fiber_smart_record
 import fr.husi.resources.invert_selections
 import fr.husi.resources.select_apps
-import fr.husi.results.LocalResultEventBus
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.vectorResource
 import kotlin.random.Random
@@ -44,7 +44,7 @@ internal actual fun AppListScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
     // Selections apply without a confirm step, so the result goes out whenever the screen leaves,
-    // however it was dismissed. Not intercepting back retains the platform back behavior.
+    // however it was dismissed. Not intercepting back keeps the predictive back animation.
     DisposableEffect(viewModel, resultBus, resultKey) {
         onDispose {
             resultBus.sendResult<Set<String>>(resultKey, viewModel.allPackages().toSet())

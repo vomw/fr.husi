@@ -5,6 +5,8 @@ import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.graphics.drawable.Drawable
 import androidx.collection.ArraySet
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,7 +30,6 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExpandedFullScreenSearchBar
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuDefaults
@@ -60,16 +61,16 @@ import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import fr.husi.compose.CapsuleHeader
 import fr.husi.compose.CapsuleTopBar
+import fr.husi.compose.LocalSnackbarEmitter
 import fr.husi.compose.SimpleIconButton
-import fr.husi.compose.collapseImmediately
 import fr.husi.compose.material3.Card
 import fr.husi.compose.material3.Icon
 import fr.husi.compose.material3.Switch
 import fr.husi.compose.material3.Text
 import fr.husi.compose.setPlainText
+import fr.husi.compose.theme.HusiScrollbarDefaults
 import fr.husi.compose.withNavigation
 import fr.husi.ktx.blankAsNull
-import fr.husi.ktx.Logs
 import fr.husi.resources.Res
 import fr.husi.resources.action_copy
 import fr.husi.resources.action_import
@@ -85,7 +86,6 @@ import fr.husi.resources.more_vert
 import fr.husi.resources.search
 import fr.husi.utils.PackageCache
 import io.github.oikvpqya.compose.fastscroller.VerticalScrollbar
-import io.github.oikvpqya.compose.fastscroller.material3.defaultMaterialScrollbarStyle
 import io.github.oikvpqya.compose.fastscroller.rememberScrollbarAdapter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -124,9 +124,9 @@ internal abstract class BaseAppListViewModel : ViewModel() {
     }
 
     private val iconCache = mutableMapOf<String, Drawable>()
-    private fun loadIcon(packageName: String, applicationInfo: ApplicationInfo): Drawable {
-        return iconCache[packageName] ?: applicationInfo.loadIcon(packageManager).also { icon ->
-            iconCache[packageName] = icon
+    private fun loadIcon(packageInfo: PackageInfo): Drawable {
+        return iconCache.getOrPut(packageInfo.packageName) {
+            packageInfo.applicationInfo!!.loadIcon(packageManager)
         }
     }
 
@@ -152,23 +152,20 @@ internal abstract class BaseAppListViewModel : ViewModel() {
 
     suspend fun reload(cachedApps: Map<String, PackageInfo> = this.cachedApps) {
         val allApps = mutableListOf<ProxiedApp>()
-        for ((packageName, packageInfo) in cachedApps) {
+        for ([packageName, packageInfo] in cachedApps) {
             currentCoroutineContext()[Job]!!.ensureActive()
 
-            val applicationInfo = packageInfo.applicationInfo ?: continue
-            val app = runCatching {
+            val applicationInfo = packageInfo.applicationInfo!!
+            val name = applicationInfo.loadLabel(packageManager).toString()
+            allApps.add(
                 ProxiedApp(
                     appInfo = applicationInfo,
                     packageName = packageName,
                     isProxied = proxiedUids.contains(applicationInfo.uid),
-                    icon = loadIcon(packageName, applicationInfo),
-                    name = applicationInfo.loadLabel(packageManager).toString(),
-                )
-            }.getOrElse { error ->
-                Logs.d("Skip unavailable package $packageName", error)
-                null
-            } ?: continue
-            allApps.add(app)
+                    icon = loadIcon(packageInfo),
+                    name = name,
+                ),
+            )
         }
         allApps.sortWith(compareBy({ !it.isProxied }, { it.name }))
 
@@ -189,8 +186,8 @@ internal abstract class BaseAppListViewModel : ViewModel() {
         val current = ArraySet(proxiedUids)
         val cachedApps = cachedApps
         val allUids = ArraySet<Int>()
-        for ((_, packageInfo) in cachedApps) {
-            packageInfo.applicationInfo?.uid?.let(allUids::add)
+        for ([_, packageInfo] in cachedApps) {
+            allUids.add(packageInfo.applicationInfo!!.uid)
         }
         proxiedUids.clear()
         proxiedUids.ensureCapacity(cachedApps.size - current.size)
@@ -234,15 +231,15 @@ internal abstract class BaseAppListViewModel : ViewModel() {
         val cachedApps = cachedApps
         if (bypass) {
             val bypassSet = apps.toSet()
-            for ((packageName, packageInfo) in cachedApps) {
+            for ([packageName, packageInfo] in cachedApps) {
                 if (packageName !in bypassSet) {
-                    packageInfo.applicationInfo?.uid?.let(proxiedUids::add)
+                    proxiedUids.add(packageInfo.applicationInfo!!.uid)
                 }
             }
         } else {
             for (packageName in apps) {
                 val info = cachedApps[packageName] ?: continue
-                info.applicationInfo?.uid?.let(proxiedUids::add)
+                proxiedUids.add(info.applicationInfo!!.uid)
             }
         }
     }
@@ -321,15 +318,12 @@ internal fun AppListContent(
             VerticalScrollbar(
                 modifier = Modifier.fillMaxHeight(),
                 adapter = rememberScrollbarAdapter(scrollState = scrollState),
-                style = defaultMaterialScrollbarStyle().copy(
-                    thickness = 16.dp,
-                ),
+                style = HusiScrollbarDefaults.style(thickness = 16.dp),
             )
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun AppListScaffold(
     viewModel: BaseAppListViewModel,
@@ -361,7 +355,7 @@ internal fun AppListScaffold(
             searchBarState = searchBarState,
             onSearch = {
                 scope.launch {
-                    searchBarState.collapseImmediately()
+                    searchBarState.animateToCollapsed()
                 }
             },
             leadingIcon = {
@@ -374,7 +368,7 @@ internal fun AppListScaffold(
                         contentDescription = stringResource(Res.string.cancel),
                         onClick = {
                             textFieldState.setTextAndPlaceCursorAtEnd("")
-                            scope.launch { searchBarState.collapseImmediately() }
+                            scope.launch { searchBarState.animateToCollapsed() }
                         },
                     )
                 }
@@ -470,8 +464,12 @@ internal fun AppListScaffold(
             }
         },
     ) { innerPadding ->
-        Box(modifier = Modifier.hazeSource(hazeState)) {
-            if (isLoading) {
+        Crossfade(
+            targetState = isLoading,
+            animationSpec = tween(durationMillis = 300),
+            modifier = Modifier.hazeSource(hazeState),
+        ) { loading ->
+            if (loading) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()

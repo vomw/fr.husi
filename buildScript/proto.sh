@@ -46,7 +46,8 @@ KEEP_STARTED_SERVICE_RPCS=(
   SubscribeConnections CloseConnection CloseAllConnections
   SubscribeOpenConnectStatus SubmitOpenConnectAuthResponse CancelOpenConnectAuthChallenge
   SubscribeOpenVPNStatus SubmitOpenVPNChallengeResponse CancelOpenVPNChallenge
-  SubscribeTailscaleStatus StartTailscalePing SetTailscaleExitNode TailscaleLogout
+  SubscribeIKEv2Status
+  SubscribeTailscaleStatus StartTailscalePing SetTailscaleExitNode TailscaleLogout TailscaleReauthenticate
   GetTailscaleCertificate StartTailscaleSSHSession
   SubscribeTaildropInbox MarkTaildropInboxRead SendTaildropFiles
   DownloadTaildropFile DeleteTaildropFile CancelTaildropReceiving
@@ -77,6 +78,8 @@ vendor_sing_box_proto() {
 
 vendor_sing_box_proto daemon/started_service.proto StartedServiceProto \
   "${KEEP_STARTED_SERVICE_RPCS[@]}"
+
+python3 buildScript/mieru_proto.py
 
 export PATH="$PLUGIN_DIR:$PATH"
 

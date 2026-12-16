@@ -4,29 +4,31 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuGroup
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuDefaults
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SelectableDropdownMenuItem
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -43,47 +45,69 @@ import fr.husi.compose.SimpleIconButton
 import fr.husi.compose.material3.Icon
 import fr.husi.compose.material3.ScrollableDropdownMenuPopup
 import fr.husi.compose.material3.Text
+import fr.husi.compose.safeDrawingInsets
+import fr.husi.compose.scaffoldContentWindowInsets
 import fr.husi.ktx.blankAsNull
+import fr.husi.ktx.showAndDismissOld
+import fr.husi.platform.PlatformInfo
 import fr.husi.resources.Res
 import fr.husi.resources.add
 import fr.husi.resources.arrow_back
 import fr.husi.resources.back
 import fr.husi.resources.close
+import fr.husi.resources.copy_success
 import fr.husi.resources.more
 import fr.husi.resources.more_vert
 import fr.husi.resources.tailscale_ssh_close_session
 import fr.husi.resources.tailscale_ssh_connecting
 import fr.husi.resources.tailscale_ssh_new_session
 import fr.husi.resources.tailscale_ssh_sessions
+import fr.husi.resources.terminal_copied_by_program
 import fr.husi.tailscale.TailscaleSSHPhase
-import fr.husi.tailscale.TailscaleSSHSession
-import fr.husi.tailscale.TailscaleSSHSessionManager
+import fr.husi.tailscale.TailscaleSSHSessionView
 import fr.husi.ui.terminal.TerminalPane
+import fr.husi.ui.terminal.TerminalPasteConfirmationDialog
+import io.github.xchacha20_poly1305.libghostty.compose.GhosttyCopySource
 import io.github.xchacha20_poly1305.libghostty.compose.GhosttyDialogs
-import io.github.xchacha20_poly1305.libghostty.compose.rememberGhosttyTerminalState
+import io.github.xchacha20_poly1305.libghostty.compose.GhosttyTerminalState
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.vectorResource
-import org.koin.compose.koinInject
 
 @Composable
-fun TailscaleSSHTerminalScreen(
+fun TailscaleSSHTerminalContent(
+    sessions: List<TailscaleSSHSessionView>,
+    activeSessionId: Long?,
     onClose: () -> Unit,
+    onCloseSession: (Long) -> Unit,
+    onSelectSession: (Long) -> Unit,
+    onDuplicateSession: (Long) -> Unit,
     modifier: Modifier = Modifier,
-    manager: TailscaleSSHSessionManager = koinInject(),
 ) {
-    val state by manager.state.collectAsStateWithLifecycle()
-    val activeSession = state.activeSession
-    val terminalState = rememberGhosttyTerminalState()
+    val activeSession = sessions.firstOrNull { it.id == activeSessionId }
+    val terminalState = remember {
+        GhosttyTerminalState().apply {
+            linkHoverUnderlineEnabled = true
+            copyOnSelectEnabled = !PlatformInfo.isAndroid
+        }
+    }
     var isOverflowMenuExpanded by rememberSaveable { mutableStateOf(false) }
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    var copySnackbarJob by remember { mutableStateOf<Job?>(null) }
+    val copiedMessage = stringResource(Res.string.copy_success)
+    val programCopiedMessage = stringResource(Res.string.terminal_copied_by_program)
 
-    LaunchedEffect(state.sessions.isEmpty()) {
-        if (state.sessions.isEmpty()) onClose()
+    LaunchedEffect(sessions.isEmpty()) {
+        if (sessions.isEmpty()) onClose()
     }
 
-    val windowInsets = WindowInsets.safeDrawing
+    val windowInsets = safeDrawingInsets()
     val hazeState = rememberHazeState()
     Scaffold(
         modifier = modifier.fillMaxSize(),
+        contentWindowInsets = scaffoldContentWindowInsets(),
         topBar = {
             CapsuleTopBar(
                 hazeState = hazeState,
@@ -110,14 +134,17 @@ fun TailscaleSSHTerminalScreen(
                             SessionMenu(
                                 expanded = isOverflowMenuExpanded,
                                 onDismissRequest = { isOverflowMenuExpanded = false },
-                                sessions = state.sessions,
+                                sessions = sessions,
                                 activeSession = activeSession,
-                                manager = manager,
+                                onCloseSession = onCloseSession,
+                                onSelectSession = onSelectSession,
+                                onDuplicateSession = onDuplicateSession,
                             )
                         }
                     }
                 },
-                windowInsets = windowInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+                windowInsets =
+                    windowInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
             )
         },
     ) { innerPadding ->
@@ -125,35 +152,64 @@ fun TailscaleSSHTerminalScreen(
         TerminalPane(
             session = activeSession.terminal,
             state = terminalState,
-            onFinishedSessionKey = { manager.close(activeSession.id) },
+            onFinishedSessionKey = { onCloseSession(activeSession.id) },
             hazeState = hazeState,
-            // The input method shrinks the pane, so the terminal resizes to the rows left above it; the bars stay
+            // The input method shrinks the pane, so the terminal resizes to the rows left above it;
+            // the bars stay
             // padding so the rows behind them show through.
-            modifier = Modifier
-                .fillMaxSize()
-                .consumeWindowInsets(innerPadding)
-                .imePadding(),
+            modifier = Modifier.fillMaxSize().consumeWindowInsets(innerPadding).imePadding(),
             contentPadding = innerPadding,
-            overlay = { SessionStatus(activeSession) },
+            onCopied = { _, source ->
+                val message = when (source) {
+                    GhosttyCopySource.PROGRAM -> programCopiedMessage
+                    GhosttyCopySource.SELECTION,
+                    GhosttyCopySource.COPY_ON_SELECT,
+                    GhosttyCopySource.LINK -> copiedMessage
+                }
+                copySnackbarJob?.cancel()
+                copySnackbarJob = scope.launch {
+                    snackbarHostState.showAndDismissOld(
+                        message = message,
+                        withDismissAction = true,
+                        duration = SnackbarDuration.Short,
+                    )
+                }
+            },
+            overlay = {
+                SessionStatus(activeSession)
+                SnackbarHost(
+                    hostState = snackbarHostState,
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
+            },
         )
     }
 
-    GhosttyDialogs(terminalState)
+    GhosttyDialogs(terminalState) { text, confirm, dismiss ->
+        TerminalPasteConfirmationDialog(
+            text = text,
+            onConfirm = confirm,
+            onDismiss = dismiss,
+        )
+    }
 }
 
 @Composable
 private fun SessionMenu(
     expanded: Boolean,
     onDismissRequest: () -> Unit,
-    sessions: List<TailscaleSSHSession>,
-    activeSession: TailscaleSSHSession?,
-    manager: TailscaleSSHSessionManager,
+    sessions: List<TailscaleSSHSessionView>,
+    activeSession: TailscaleSSHSessionView?,
+    onCloseSession: (Long) -> Unit,
+    onSelectSession: (Long) -> Unit,
+    onDuplicateSession: (Long) -> Unit,
 ) {
-    val groupCount = if (sessions.size > 1) {
-        2
-    } else {
-        1
-    }
+    val groupCount =
+        if (sessions.size > 1) {
+            2
+        } else {
+            1
+        }
     ScrollableDropdownMenuPopup(
         expanded = expanded,
         onDismissRequest = onDismissRequest,
@@ -165,7 +221,7 @@ private fun SessionMenu(
                 text = { Text(stringResource(Res.string.tailscale_ssh_new_session)) },
                 onClick = {
                     onDismissRequest()
-                    activeSession?.let { manager.duplicate(it.id) }
+                    activeSession?.let { onDuplicateSession(it.id) }
                 },
                 leadingIcon = { Icon(vectorResource(Res.drawable.add), null) },
                 shape = MenuDefaults.itemShape(0, 2).shape,
@@ -174,7 +230,7 @@ private fun SessionMenu(
                 text = { Text(stringResource(Res.string.tailscale_ssh_close_session)) },
                 onClick = {
                     onDismissRequest()
-                    activeSession?.let { manager.close(it.id) }
+                    activeSession?.let { onCloseSession(it.id) }
                 },
                 leadingIcon = { Icon(vectorResource(Res.drawable.close), null) },
                 shape = MenuDefaults.itemShape(1, 2).shape,
@@ -187,19 +243,14 @@ private fun SessionMenu(
             ) {
                 DropdownMenuSectionHeader(stringResource(Res.string.tailscale_ssh_sessions))
                 sessions.forEachIndexed { index, session ->
-                    DropdownMenuItem(
-                        text = { Text(sessionTitle(session)) },
+                    SelectableDropdownMenuItem(
+                        selected = session.id == activeSession?.id,
                         onClick = {
                             onDismissRequest()
-                            manager.select(session.id)
+                            onSelectSession(session.id)
                         },
-                        trailingIcon = {
-                            RadioButton(
-                                selected = session.id == activeSession?.id,
-                                onClick = null,
-                            )
-                        },
-                        shape = MenuDefaults.itemShape(index, sessions.size).shape,
+                        text = { Text(sessionTitle(session)) },
+                        shapes = MenuDefaults.itemShape(index, sessions.size),
                     )
                 }
             }
@@ -208,7 +259,7 @@ private fun SessionMenu(
 }
 
 @Composable
-private fun SessionStatus(session: TailscaleSSHSession) {
+private fun SessionStatus(session: TailscaleSSHSessionView) {
     val phase by session.phase.collectAsStateWithLifecycle()
     val banner by session.banner.collectAsStateWithLifecycle()
     val connecting = phase == TailscaleSSHPhase.CONNECTING
@@ -243,7 +294,7 @@ private fun SessionStatus(session: TailscaleSSHSession) {
 }
 
 @Composable
-private fun sessionTitle(session: TailscaleSSHSession): String {
+private fun sessionTitle(session: TailscaleSSHSessionView): String {
     val terminalTitle by session.terminal.title.collectAsStateWithLifecycle()
     return terminalTitle.blankAsNull() ?: session.target.peerHostName
 }
@@ -254,11 +305,9 @@ private val bannerUrlSchemes = listOf("http://", "https://")
 private fun bannerText(text: String) = buildAnnotatedString {
     var lastIndex = 0
     while (true) {
-        val urlStart = bannerUrlSchemes
-            .map { text.indexOf(it, lastIndex) }
-            .filter { it >= 0 }
-            .minOrNull()
-            ?: break
+        val urlStart =
+            bannerUrlSchemes.map { text.indexOf(it, lastIndex) }.filter { it >= 0 }.minOrNull()
+                ?: break
         var urlEnd = urlStart
         while (urlEnd < text.length && !text[urlEnd].isWhitespace()) {
             urlEnd++

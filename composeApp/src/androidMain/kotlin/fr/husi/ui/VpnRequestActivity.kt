@@ -10,16 +10,18 @@ import android.os.Build
 import android.os.Bundle
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.core.content.getSystemService
+import androidx.lifecycle.lifecycleScope
 import fr.husi.Key
 import fr.husi.bg.VpnRequestNotification
 import fr.husi.database.DataStore
+import fr.husi.database.preference.getBlocking
 import fr.husi.ktx.Logs
 import fr.husi.ktx.broadcastReceiver
 import fr.husi.ktx.showToast
 import fr.husi.repository.resolveRepository
 import fr.husi.resources.Res
 import fr.husi.resources.vpn_permission_denied
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.launch
 
 class VpnRequestActivity : PrivacyModeActivity() {
     private var receiver: BroadcastReceiver? = null
@@ -44,10 +46,14 @@ class VpnRequestActivity : PrivacyModeActivity() {
 
     private val connect = registerForActivityResult(StartService()) {
         if (it) {
-            val text = runBlocking { resolveRepository().getString(Res.string.vpn_permission_denied) }
-            showToast(text, long = true)
+            lifecycleScope.launch {
+                val text = resolveRepository().getString(Res.string.vpn_permission_denied)
+                showToast(text, long = true)
+                finish()
+            }
+        } else {
+            finish()
         }
-        finish()
     }
 
     override fun onDestroy() {
@@ -56,19 +62,22 @@ class VpnRequestActivity : PrivacyModeActivity() {
     }
 
     class StartService : ActivityResultContract<Void?, Boolean>() {
+        private var cachedIntent: Intent? = null
+
         override fun getSynchronousResult(
             context: Context,
             input: Void?,
         ): SynchronousResult<Boolean>? {
-            if (DataStore.serviceMode.getBlocking() == Key.MODE_VPN) {
-                if (VpnService.prepare(context) != null) return null
+            if (DataStore.serviceMode.getBlocking() == Key.MODE_VPN) VpnService.prepare(context)?.let { intent ->
+                cachedIntent = intent
+                return null
             }
             resolveRepository().startService()
             return SynchronousResult(false)
         }
 
-        override fun createIntent(context: Context, input: Void?): Intent =
-            VpnService.prepare(context) ?: Intent(context, VpnRequestActivity::class.java)
+        override fun createIntent(context: Context, input: Void?) =
+            cachedIntent!!.also { cachedIntent = null }
 
         override fun parseResult(resultCode: Int, intent: Intent?) =
             if (resultCode == RESULT_OK) {

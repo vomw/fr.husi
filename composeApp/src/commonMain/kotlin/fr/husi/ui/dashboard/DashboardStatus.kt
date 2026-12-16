@@ -47,9 +47,11 @@ import fr.husi.compose.material3.Icon
 import fr.husi.compose.material3.Switch
 import fr.husi.compose.material3.Text
 import fr.husi.compose.setPlainText
+import fr.husi.compose.theme.HusiScrollbarDefaults
 import fr.husi.fmt.LOCALHOST4
 import fr.husi.ktx.formatMemoryBytes
 import fr.husi.resources.Res
+import fr.husi.resources.action_ikev2
 import fr.husi.resources.action_openconnect
 import fr.husi.resources.action_openvpn
 import fr.husi.resources.add
@@ -74,26 +76,26 @@ import fr.husi.resources.status_status
 import fr.husi.resources.system_proxy
 import fr.husi.resources.system_proxy_unavailable_inbound_auth
 import fr.husi.resources.tailscale
+import fr.husi.resources.dashboard_traffic_usage
+import fr.husi.resources.traffic_connections
 import fr.husi.resources.visibility
 import fr.husi.resources.visibility_off
 import fr.husi.tailscale.TailscaleEndpointState
-import fr.husi.tailscale.TailscaleStatusRepository
-import fr.husi.ui.openconnect.OpenConnectAuthController
-import fr.husi.ui.openvpn.OpenVPNAuthController
+import fr.husi.ui.openconnect.OpenConnectAuthActions
+import fr.husi.ui.openvpn.OpenVPNAuthActions
+import fr.husi.vpn.IKEv2EndpointState
 import fr.husi.ui.stringOrRes
-import io.github.oikvpqya.compose.fastscroller.material3.defaultMaterialScrollbarStyle
 import io.github.oikvpqya.compose.fastscroller.rememberScrollbarAdapter
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.vectorResource
-import org.koin.compose.koinInject
 
 @Composable
 internal fun DashboardStatusScreen(
     modifier: Modifier = Modifier,
     uiState: DashboardState,
-    openConnectController: OpenConnectAuthController,
-    openVPNController: OpenVPNAuthController,
+    openConnectController: OpenConnectAuthActions,
+    openVPNController: OpenVPNAuthActions,
     contentPadding: PaddingValues,
     isEditing: Boolean,
     detectIP: () -> Unit,
@@ -103,6 +105,8 @@ internal fun DashboardStatusScreen(
     onCopySuccess: () -> Unit,
     onWidgetsChange: (List<DashboardWidgetEntry>) -> Unit,
     onOpenTailscaleEndpoint: (String) -> Unit,
+    tailscaleEndpoints: List<TailscaleEndpointState>,
+    ikev2Endpoints: List<IKEv2EndpointState> = emptyList(),
 ) {
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
@@ -112,15 +116,14 @@ internal fun DashboardStatusScreen(
 
     val openConnectEndpoints by openConnectController.endpoints.collectAsStateWithLifecycle()
     val openVPNEndpoints by openVPNController.endpoints.collectAsStateWithLifecycle()
-    val tailscaleRepository = koinInject<TailscaleStatusRepository>()
-    val tailscaleSnapshot by tailscaleRepository.snapshot.collectAsStateWithLifecycle()
-    val tailscaleEndpoints = tailscaleSnapshot.endpoints
+
 
     val entries = uiState.dashboardWidgets
     val hasContent = { widget: DashboardWidget ->
         when (widget) {
             DashboardWidget.OpenConnect -> openConnectEndpoints.isNotEmpty()
             DashboardWidget.OpenVPN -> openVPNEndpoints.isNotEmpty()
+            DashboardWidget.IKEv2 -> ikev2Endpoints.isNotEmpty()
             DashboardWidget.Tailscale -> tailscaleEndpoints.isNotEmpty()
             DashboardWidget.ClashMode -> uiState.clashModes.isNotEmpty()
             // A remote core reports only its total rate, with no direct split.
@@ -181,6 +184,7 @@ internal fun DashboardStatusScreen(
                         setSystemProxyEnabled = setSystemProxyEnabled,
                         showError = showError,
                         tailscaleEndpoints = tailscaleEndpoints,
+                        ikev2Endpoints = ikev2Endpoints,
                         onOpenTailscaleEndpoint = onOpenTailscaleEndpoint,
                         onCopy = { value ->
                             scope.launch { clipboard.setPlainText(value) }
@@ -220,9 +224,7 @@ internal fun DashboardStatusScreen(
                 .padding(contentPadding)
                 .fillMaxHeight(),
             adapter = rememberScrollbarAdapter(scrollState = scrollState),
-            style = defaultMaterialScrollbarStyle().copy(
-                thickness = 12.dp,
-            ),
+            style = HusiScrollbarDefaults.style(),
         )
     }
 }
@@ -231,8 +233,8 @@ internal fun DashboardStatusScreen(
 private fun DashboardWidgetContent(
     widget: DashboardWidget,
     uiState: DashboardState,
-    openConnectController: OpenConnectAuthController,
-    openVPNController: OpenVPNAuthController,
+    openConnectController: OpenConnectAuthActions,
+    openVPNController: OpenVPNAuthActions,
     sourceAddressesVisible: Boolean,
     onToggleSourceAddressesVisible: () -> Unit,
     networkInterfacesVisible: Boolean,
@@ -242,6 +244,7 @@ private fun DashboardWidgetContent(
     setSystemProxyEnabled: (Boolean) -> Unit,
     showError: (String) -> Unit,
     tailscaleEndpoints: List<TailscaleEndpointState>,
+    ikev2Endpoints: List<IKEv2EndpointState>,
     onOpenTailscaleEndpoint: (String) -> Unit,
     onCopy: (String) -> Unit,
 ) {
@@ -256,6 +259,8 @@ private fun DashboardWidgetContent(
             modifier = Modifier.fillMaxSize(),
         )
 
+        DashboardWidget.TrafficUsage -> TrafficUsageCard(uiState, Modifier.fillMaxSize())
+
         DashboardWidget.ExitIP -> ExitIPCard(uiState.ipProbe, detectIP)
 
         DashboardWidget.Status -> StatusCard(uiState = uiState)
@@ -268,6 +273,10 @@ private fun DashboardWidgetContent(
         DashboardWidget.OpenVPN -> OpenVPNStatusSection(
             controller = openVPNController,
             showError = showError,
+        )
+
+        DashboardWidget.IKEv2 -> IKEv2StatusSection(
+            endpoints = ikev2Endpoints,
         )
 
         DashboardWidget.Tailscale -> TailscaleStatusSection(
@@ -349,9 +358,11 @@ private fun dashboardWidgetTitle(widget: DashboardWidget): String = stringResour
         DashboardWidget.ProxySpeed -> Res.string.proxy
         DashboardWidget.DirectSpeed -> Res.string.direct
         DashboardWidget.ExitIP -> Res.string.ip_test
+        DashboardWidget.TrafficUsage -> Res.string.dashboard_traffic_usage
         DashboardWidget.Status -> Res.string.status_status
         DashboardWidget.OpenConnect -> Res.string.action_openconnect
         DashboardWidget.OpenVPN -> Res.string.action_openvpn
+        DashboardWidget.IKEv2 -> Res.string.action_ikev2
         DashboardWidget.Tailscale -> Res.string.tailscale
         DashboardWidget.SourceAddress -> Res.string.source_address
         DashboardWidget.ClashMode -> Res.string.clash_mode
@@ -373,19 +384,26 @@ private fun StatusCard(uiState: DashboardState) {
                 text = stringResource(Res.string.status_status),
                 style = MaterialTheme.typography.titleMedium,
             )
-            Row(
+            if (uiState.memoryAvailable) Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(stringResource(Res.string.status_memory))
                 Text(uiState.memory.formatMemoryBytes())
             }
-            Row(
+            if (uiState.supportsGoroutines) Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(stringResource(Res.string.status_goroutines))
                 Text(uiState.goroutines.toString())
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(stringResource(Res.string.traffic_connections))
+                Text(uiState.activeConnectionCount.toString())
             }
         }
     }
