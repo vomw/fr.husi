@@ -412,11 +412,7 @@ def main() -> None:
     with tempfile.TemporaryDirectory() as directory:
         workspace = Path(directory)
         emit_android(artworks, workspace)
-        emit_windows(artworks, workspace)
-        emit_macos(artworks, workspace)
-        emit_linux(artworks)
         emit_compose(artworks)
-        emit_web(artworks, workspace)
 
 
 if __name__ == "__main__":

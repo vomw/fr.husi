@@ -1,4 +1,3 @@
-import org.jetbrains.kotlin.gradle.ExperimentalWasmDsl
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -14,18 +13,7 @@ kotlin {
         namespace = "fr.husi.proto"
         compileSdk = 37
         minSdk = 21
-        compilerOptions {
-            jvmTarget.set(JvmTarget.JVM_21)
-        }
-    }
-    jvm("desktop") {
-        compilerOptions {
-            jvmTarget.set(JvmTarget.JVM_21)
-        }
-    }
-    @OptIn(ExperimentalWasmDsl::class)
-    wasmJs {
-        browser()
+        compilerOptions { jvmTarget.set(JvmTarget.JVM_21) }
     }
     sourceSets.commonMain.dependencies {
         api(libs.wire.runtime)
@@ -39,7 +27,6 @@ wire {
         include("daemon/*.proto", "husi/v1/*.proto", "mieru/*.proto", "grpc/health/v1/health.proto")
     }
     kotlin {
-        // These API enums must expose new values instead of defaulting to IDLE, NEW or PANIC.
         includes = listOf("daemon.ServiceStatus", "daemon.ConnectionEventType", "daemon.LogLevel")
         enumMode = "sealed_class"
         rpcRole = "none"

@@ -1,0 +1,141 @@
+name: Android production APKs
+
+on:
+  push:
+    branches: [main, dev]
+    paths-ignore:
+      - '**.md'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-production-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: All production APKs
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - uses: ./.github/actions/load-build-versions
+      - uses: ./.github/actions/setup-ndk
+      - uses: ./.github/actions/setup-jbr
+      - uses: ./.github/actions/gradle-cache
+        with:
+          read-only: 'true'
+          build-cache-name: android-production
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+      - uses: ./.github/actions/go-android-cache
+        with:
+          read-only: 'true'
+
+      - name: Cache route assets
+        id: cache-assets
+        uses: actions/cache@v6
+        with:
+          path: composeApp/src/jvmMain/composeResources/files/sing-box
+          key: assets-v2-${{ env.GEOIP_VERSION }}-${{ env.GEOSITE_VERSION }}-${{ hashFiles('buildScript/lib/assets.sh', 'libcore/cmd/internal/ruleset_generate/**', 'libcore/go.mod', 'libcore/go.sum') }}
+      - name: Prepare route assets
+        if: steps.cache-assets.outputs.cache-hit != 'true'
+        run: make assets
+
+      - name: Restore signing keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$ANDROID_KEYSTORE_BASE64"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > release.keystore
+          test -s release.keystore
+
+      - name: Write signing properties
+        env:
+          LOCAL_PROPERTIES: ${{ secrets.LOCAL_PROPERTIES }}
+          KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
+          ALIAS_NAME: ${{ secrets.ALIAS_NAME }}
+          ALIAS_PASS: ${{ secrets.ALIAS_PASS }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -n "${LOCAL_PROPERTIES:-}" ]; then
+            if printf '%s' "$LOCAL_PROPERTIES" | grep -q 'KEYSTORE_PASS='; then
+              printf '%s' "$LOCAL_PROPERTIES" > local.properties
+            else
+              printf '%s' "$LOCAL_PROPERTIES" | base64 --decode > local.properties
+            fi
+          else
+            test -n "$KEYSTORE_PASS"
+            test -n "$ALIAS_NAME"
+            test -n "$ALIAS_PASS"
+            {
+              printf 'KEYSTORE_PASS=%s\n' "$KEYSTORE_PASS"
+              printf 'ALIAS_NAME=%s\n' "$ALIAS_NAME"
+              printf 'ALIAS_PASS=%s\n' "$ALIAS_PASS"
+            } > local.properties
+          fi
+
+      - name: Build signed production variants for every ABI
+        run: |
+          make libcore_android
+          make aboutlibraries_go aboutlibraries_android
+          make apk
+
+      - name: Normalize APK artifact names
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          python3 - <<'PY'
+          import json
+          import pathlib
+          import shutil
+          import sys
+
+          root = pathlib.Path("androidApp/build/outputs/apk")
+          properties = {}
+          for line in pathlib.Path("husi.properties").read_text().splitlines():
+              if "=" in line:
+                  key, value = line.split("=", 1)
+                  properties[key.strip()] = value.strip()
+          app_id = properties["PACKAGE_NAME"]
+          version = properties["VERSION_NAME"]
+          code = properties["VERSION_CODE"]
+          found = 0
+          for metadata in root.glob("*/output-metadata.json"):
+              variant = metadata.parent.name
+              data = json.loads(metadata.read_text())
+              for element in data.get("elements", []):
+                  source = metadata.parent / element["outputFile"]
+                  if not source.is_file():
+                      raise SystemExit(f"Missing APK listed in {metadata}: {source}")
+                  abi = next(
+                      (item["value"] for item in element.get("filters", [])
+                       if item.get("filterType") == "ABI"),
+                      "universal",
+                  )
+                  destination = pathlib.Path("dist") / f"{app_id}-{version}-{code}-{abi}-{variant}.apk"
+                  shutil.copy2(source, destination)
+                  found += 1
+          if found == 0:
+              raise SystemExit("No APK outputs were found")
+          print(f"Prepared {found} APK artifacts")
+          PY
+
+      - name: Upload signed APKs
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-production
+          path: dist/*.apk
+          if-no-files-found: error
+          compression-level: 9
