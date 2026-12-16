@@ -133,14 +133,6 @@ kotlin {
             implementation(kotlin("test"))
             implementation(libs.kotlinx.coroutines.test)
         }
-        getByName("jvmTest").dependencies {
-            implementation(kotlin("test"))
-            implementation(libs.mockk)
-            implementation(project.dependencies.platform(libs.junit.bom))
-            implementation(libs.junit.jupiter.api)
-            runtimeOnly(libs.junit.platform.launcher)
-            runtimeOnly(libs.junit.jupiter.engine)
-        }
     }
 }
 
