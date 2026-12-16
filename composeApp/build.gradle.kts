@@ -18,32 +18,6 @@ plugins {
 
 val versionNameProvider = requireMetadata("VERSION_NAME")
 val versionCodeProvider = requireMetadata("VERSION_CODE")
-val libcoreAarFile = layout.projectDirectory.file("libs/libcore.aar").asFile
-val checkLibcoreAar = tasks.register("checkLibcoreAar") {
-    description = "Checks that the Android libcore AAR is present."
-    doFirst {
-        if (!libcoreAarFile.isFile) {
-            error("Missing Android libcore aar '${libcoreAarFile.path}'. Build it first: make libcore_android.")
-        }
-    }
-}
-
-val bundledAssetFiles = listOf("geoip.tgz", "geosite.tgz")
-val bundledAssetsDir = layout.projectDirectory.dir("src/jvmMain/composeResources/files/sing-box").asFile
-val warnMissingAssets = tasks.register("warnMissingBundledAssets") {
-    doFirst {
-        val missing = bundledAssetFiles.filterNot { File(bundledAssetsDir, it).isFile }
-        if (missing.isNotEmpty()) {
-            logger.warn("Missing bundled route assets in '${bundledAssetsDir.path}': ${missing.joinToString()}")
-        }
-    }
-}
-
-tasks.matching { it.name.startsWith("compile") }.configureEach {
-    if (name.contains("Android", ignoreCase = true)) dependsOn(checkLibcoreAar)
-    dependsOn(warnMissingAssets)
-}
-
 buildkonfig {
     packageName = "fr.husi"
     exposeObjectWithName = "BuildConfig"
@@ -74,10 +48,6 @@ kotlin {
             abortOnError = true
         }
     }
-
-    // jvmMain contains native services shared by the Android target. The JVM
-    // target remains only as the source-set owner; no desktop application is built.
-    jvm("desktop")
 
     @OptIn(ExperimentalKotlinGradlePluginApi::class)
     applyDefaultHierarchyTemplate {
