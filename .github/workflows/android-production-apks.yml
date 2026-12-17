@@ -87,12 +87,31 @@ jobs:
 
       - name: Build signed production variants for every ABI
         run: |
-          make libcore_android
+          set -euo pipefail
+          retry() {
+            local attempts="$1"
+            shift
+            local delay=20
+            for attempt in $(seq 1 "$attempts"); do
+              if "$@"; then
+                return 0
+              fi
+              if [ "$attempt" -eq "$attempts" ]; then
+                return 1
+              fi
+              echo "Attempt $attempt/$attempts failed; retrying in ${delay}s"
+              sleep "$delay"
+              delay=$((delay * 2))
+            done
+          }
+
+          retry 3 make libcore_android
           cd libcore
-          go mod download
+          retry 3 go mod download
           cd ..
-          make aboutlibraries_go aboutlibraries_android
-          make apk
+          retry 3 make aboutlibraries_go
+          retry 4 make aboutlibraries_android
+          retry 3 make apk
 
       - name: Normalize APK artifact names
         shell: bash
