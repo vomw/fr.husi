@@ -12,10 +12,7 @@ import fr.husi.bg.ServiceStatus
 import fr.husi.compose.material3.Surface
 import fr.husi.compose.material3.Text
 import fr.husi.ktx.formatBytes
-import fr.husi.ktx.readableUrlTestError
-import fr.husi.resources.Res
 import fr.husi.ui.URLTestStatus
-import org.jetbrains.compose.resources.stringResource
 
 /** A persistent connected-state status bar that also starts the active URL test when tapped. */
 @Composable
@@ -40,36 +37,23 @@ fun ConnectionStatsBar(
     ) {
         Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
             Text(
-                text = "▲ " + stringResource(
-                    Res.string.speed,
-                    (status.speed?.txRateProxy ?: 0L).formatBytes(),
-                ),
+                text = "▲ ${(status.speed?.txRateProxy ?: 0L).formatBytes()}/s",
             )
             Text(
-                text = "▼ " + stringResource(
-                    Res.string.speed,
-                    (status.speed?.rxRateProxy ?: 0L).formatBytes(),
-                ),
+                text = "▼ ${(status.speed?.rxRateProxy ?: 0L).formatBytes()}/s",
             )
             Text(
                 text = when (urlTestStatus) {
-                    URLTestStatus.Initial -> stringResource(Res.string.vpn_connected)
-                    URLTestStatus.Testing -> stringResource(Res.string.connection_test_testing)
-                    is URLTestStatus.Success -> stringResource(
-                        if (testUrl.startsWith("https://", ignoreCase = true)) {
-                            Res.string.connection_test_available
-                        } else {
-                            Res.string.connection_test_available_http
-                        },
-                        urlTestStatus.delay,
-                    )
-                    is URLTestStatus.Exception -> {
-                        val readableError = readableUrlTestError(urlTestStatus.message)
-                        stringResource(
-                            Res.string.connection_test_error,
-                            readableError?.let { stringResource(it) } ?: urlTestStatus.message,
-                        )
+                    URLTestStatus.Initial -> "VPN connected"
+                    URLTestStatus.Testing -> "Testing connection…"
+                    is URLTestStatus.Success -> if (
+                        testUrl.startsWith("https://", ignoreCase = true)
+                    ) {
+                        "Connected: ${urlTestStatus.delay} ms"
+                    } else {
+                        "Connected (HTTP): ${urlTestStatus.delay} ms"
                     }
+                    is URLTestStatus.Exception -> "Failed: ${urlTestStatus.message}"
                 },
             )
         }
