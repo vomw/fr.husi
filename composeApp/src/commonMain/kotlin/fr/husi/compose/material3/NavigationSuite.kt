@@ -68,6 +68,7 @@ fun NavigationSuite(
     isTopLevel: Boolean,
     snackbarHost: @Composable () -> Unit,
     floatingActionButton: @Composable () -> Unit,
+    bottomBar: @Composable () -> Unit = {},
     modifier: Modifier = Modifier,
     navigationAvailable: Boolean = true,
     content: @Composable () -> Unit,
@@ -177,6 +178,7 @@ fun NavigationSuite(
                     Scaffold(
                         modifier = Modifier.fillMaxSize(),
                         contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                        bottomBar = bottomBar,
                         snackbarHost = {
                             Box(Modifier.windowInsetsPadding(overlayInsets)) { snackbarHost() }
                         },

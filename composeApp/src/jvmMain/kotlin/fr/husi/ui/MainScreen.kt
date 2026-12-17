@@ -30,6 +30,7 @@ import fr.husi.bg.Executable
 import fr.husi.bg.ServiceAlert
 import fr.husi.bg.ServiceState
 import fr.husi.compose.LocalSnackbarEmitter
+import fr.husi.compose.ConnectionStatsBar
 import fr.husi.compose.SagerFab
 import fr.husi.compose.ScrollableDialog
 import fr.husi.compose.SnackbarEmitter
@@ -294,6 +295,16 @@ private fun MainScreenContent(
     NavigationSuite(
         items = navigationItems,
         isTopLevel = navigator.isCurrentTopLevel,
+        bottomBar = {
+            val urlTestStatus by viewModel.urlTestStatus.collectAsStateWithLifecycle()
+            val testUrl by DataStore.connectionTestURL.collectAsStateWithLifecycle()
+            ConnectionStatsBar(
+                status = serviceStatus,
+                urlTestStatus = urlTestStatus,
+                testUrl = testUrl,
+                onTestConnection = viewModel::urlTest,
+            )
+        },
         snackbarHost = {
             SwipeableSnackbarHost(
                 hostState = snackbarHostState,

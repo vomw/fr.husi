@@ -33,6 +33,7 @@ import fr.husi.proto.v1.GetCertMode
 import fr.husi.proto.v1.GetClientMetadataResponse
 import fr.husi.proto.v1.GetDaemonInfoResponse
 import fr.husi.proto.v1.GetVersionResponse
+import kotlinx.coroutines.CompletableDeferred
 import fr.husi.proto.v1.Ownership
 import fr.husi.proto.v1.PingProtocol
 import fr.husi.proto.v1.PluginProcessSpec
@@ -251,7 +252,23 @@ open class FakeCoreClient : CoreClient {
         link: String,
         timeoutMs: Int,
         options: URLTestOptions,
-    ): Int = 0
+    ): Int {
+        lastUrlTestTag = tag
+        lastUrlTestLink = link
+        lastUrlTestTimeoutMs = timeoutMs
+        lastUrlTestOptions = options
+        urlTestCalls += 1
+        urlTestGate?.await()
+        return nextUrlTestDelay
+    }
+
+    var nextUrlTestDelay: Int = 0
+    var urlTestCalls: Int = 0
+    var lastUrlTestTag: String? = null
+    var lastUrlTestLink: String? = null
+    var lastUrlTestTimeoutMs: Int = 0
+    var lastUrlTestOptions: URLTestOptions? = null
+    var urlTestGate: CompletableDeferred<Unit>? = null
 
     override suspend fun standaloneUrlTest(
         config: String,

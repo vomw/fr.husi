@@ -42,6 +42,10 @@
     <string name="connection_speed" translatable="false">%1$s/s↑ %2$s/s↓</string>
     <string name="speed">%1$s/s</string>
     <string name="connection_test_error">Failed: %1$s</string>
+    <string name="connection_test_testing">Testing connection…</string>
+    <string name="connection_test_available">Connected: %1$d ms</string>
+    <string name="connection_test_available_http">Connected (HTTP): %1$d ms</string>
+    <string name="vpn_connected">VPN connected</string>
     <string name="profile_name">Profile Name</string>
     <string name="server_address">Server</string>
     <string name="username">Username</string>
