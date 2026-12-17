@@ -31,6 +31,7 @@ import fr.husi.bg.ServiceAlert
 import fr.husi.bg.ServiceState
 import fr.husi.compose.LocalSnackbarEmitter
 import fr.husi.compose.ConnectionStatsBar
+import fr.husi.compose.collectAsStateWithLifecycle as collectPreferenceAsStateWithLifecycle
 import fr.husi.compose.SagerFab
 import fr.husi.compose.ScrollableDialog
 import fr.husi.compose.SnackbarEmitter
@@ -297,7 +298,7 @@ private fun MainScreenContent(
         isTopLevel = navigator.isCurrentTopLevel,
         bottomBar = {
             val urlTestStatus by viewModel.urlTestStatus.collectAsStateWithLifecycle()
-            val testUrl by DataStore.connectionTestURL.collectAsStateWithLifecycle()
+            val testUrl by DataStore.connectionTestURL.collectPreferenceAsStateWithLifecycle()
             ConnectionStatsBar(
                 status = serviceStatus,
                 urlTestStatus = urlTestStatus,
