@@ -41,32 +41,32 @@ fun ConnectionStatsBar(
         Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
             Text(
                 text = "▲ " + stringResource(
-                    Res.string.speed,
+                    Res.string.connection_bar_speed,
                     (status.speed?.txRateProxy ?: 0L).formatBytes(),
                 ),
             )
             Text(
                 text = "▼ " + stringResource(
-                    Res.string.speed,
+                    Res.string.connection_bar_speed,
                     (status.speed?.rxRateProxy ?: 0L).formatBytes(),
                 ),
             )
             Text(
                 text = when (urlTestStatus) {
-                    URLTestStatus.Initial -> stringResource(Res.string.vpn_connected)
-                    URLTestStatus.Testing -> stringResource(Res.string.connection_test_testing)
+                    URLTestStatus.Initial -> stringResource(Res.string.connection_bar_connected)
+                    URLTestStatus.Testing -> stringResource(Res.string.connection_bar_testing)
                     is URLTestStatus.Success -> stringResource(
                         if (testUrl.startsWith("https://", ignoreCase = true)) {
-                            Res.string.connection_test_available
+                            Res.string.connection_bar_available
                         } else {
-                            Res.string.connection_test_available_http
+                            Res.string.connection_bar_available_http
                         },
                         urlTestStatus.delay,
                     )
                     is URLTestStatus.Exception -> {
                         val readableError = readableUrlTestError(urlTestStatus.message)
                         stringResource(
-                            Res.string.connection_test_error,
+                            Res.string.connection_bar_error,
                             readableError?.let { stringResource(it) } ?: urlTestStatus.message,
                         )
                     }
