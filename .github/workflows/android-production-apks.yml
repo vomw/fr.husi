@@ -142,10 +142,66 @@ jobs:
           print(f"Prepared {found} APK artifacts")
           PY
 
-      - name: Upload signed APKs
+      - name: Upload Foss arm64-v8a APK
         uses: actions/upload-artifact@v7
         with:
-          name: android-production
-          path: dist/*.apk
+          name: android-foss-arm64-v8a
+          path: dist/*-arm64-v8a-fossrelease.apk
+          if-no-files-found: error
+          compression-level: 9
+
+      - name: Upload Foss armeabi-v7a APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-foss-armeabi-v7a
+          path: dist/*-armeabi-v7a-fossrelease.apk
+          if-no-files-found: error
+          compression-level: 9
+
+      - name: Upload Foss x86_64 APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-foss-x86_64
+          path: dist/*-x86_64-fossrelease.apk
+          if-no-files-found: error
+          compression-level: 9
+
+      - name: Upload Foss x86 APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-foss-x86
+          path: dist/*-x86-fossrelease.apk
+          if-no-files-found: error
+          compression-level: 9
+
+      - name: Upload Play arm64-v8a APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-play-arm64-v8a
+          path: dist/*-arm64-v8a-playrelease.apk
+          if-no-files-found: error
+          compression-level: 9
+
+      - name: Upload Play armeabi-v7a APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-play-armeabi-v7a
+          path: dist/*-armeabi-v7a-playrelease.apk
+          if-no-files-found: error
+          compression-level: 9
+
+      - name: Upload Play x86_64 APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-play-x86_64
+          path: dist/*-x86_64-playrelease.apk
+          if-no-files-found: error
+          compression-level: 9
+
+      - name: Upload Play x86 APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-play-x86
+          path: dist/*-x86-playrelease.apk
           if-no-files-found: error
           compression-level: 9

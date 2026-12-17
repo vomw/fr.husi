@@ -3,7 +3,8 @@
 `.github/workflows/android-production-apks.yml` builds both Android production
 flavors (`FossRelease` and `PlayRelease`). `androidApp` enables four ABI splits:
 `arm64-v8a`, `armeabi-v7a`, `x86_64`, and `x86`. Each split is signed and
-uploaded as an artifact named:
+uploaded as a separate artifact for each flavor/ABI combination. Each artifact
+contains one APK named:
 
 ```
 <application-id>-<version-name>-<version-code>-<abi>-<variant>.apk
