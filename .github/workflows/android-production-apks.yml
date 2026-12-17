@@ -105,7 +105,7 @@ jobs:
           import shutil
           import sys
 
-          root = pathlib.Path("androidApp/build/outputs/apk")
+          root = pathlib.Path("androidApp/build/outputs")
           properties = {}
           for line in pathlib.Path("husi.properties").read_text().splitlines():
               if "=" in line:
@@ -115,9 +115,12 @@ jobs:
           version = properties["VERSION_NAME"]
           code = properties["VERSION_CODE"]
           found = 0
-          for metadata in root.glob("*/output-metadata.json"):
-              variant = metadata.parent.name
+          metadata_files = sorted(root.rglob("output-metadata.json"))
+          print("APK metadata files:", ", ".join(str(path) for path in metadata_files))
+          for metadata in metadata_files:
               data = json.loads(metadata.read_text())
+              variant = data.get("variantName") or metadata.parent.name
+              variant = variant.lower()
               for element in data.get("elements", []):
                   source = metadata.parent / element["outputFile"]
                   if not source.is_file():
@@ -131,7 +134,11 @@ jobs:
                   shutil.copy2(source, destination)
                   found += 1
           if found == 0:
-              raise SystemExit("No APK outputs were found")
+              apk_files = sorted(root.rglob("*.apk"))
+              raise SystemExit(
+                  "No APK outputs were found; discovered APKs: " +
+                  ", ".join(str(path) for path in apk_files)
+              )
           print(f"Prepared {found} APK artifacts")
           PY
 
