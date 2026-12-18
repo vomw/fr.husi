@@ -5,10 +5,6 @@ import androidx.compose.animation.graphics.res.rememberAnimatedVectorPainter
 import androidx.compose.animation.graphics.vector.AnimatedImageVector
 import fr.husi.compose.material3.Icon
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import fr.husi.bg.ServiceState
 import fr.husi.lib.R
@@ -21,10 +17,8 @@ actual fun AnimatedServiceIcon(state: ServiceState, contentDescription: String) 
         else -> R.drawable.ic_service_stopped
     }
     val animatedVector = AnimatedImageVector.animatedVectorResource(animRes)
-    var atEnd by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { atEnd = true }
     Icon(
-        rememberAnimatedVectorPainter(animatedVector, atEnd),
+        rememberAnimatedVectorPainter(animatedVector, atEnd = false),
         contentDescription,
     )
 }

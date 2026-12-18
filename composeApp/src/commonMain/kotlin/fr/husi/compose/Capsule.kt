@@ -2,8 +2,6 @@
 
 package fr.husi.compose
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.basicMarquee
@@ -58,7 +56,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.util.fastCoerceIn
 import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.blur.HazeBlurStyle
@@ -118,24 +115,9 @@ fun CapsuleSurface(
     onClick: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    val fillColor = if (hazeState != null) {
-        Color.Transparent
-    } else {
-        CapsuleDefaults.containerColor
-    }
+    val fillColor = CapsuleDefaults.containerColor
     Surface(
-        modifier = modifier.then(
-            if (hazeState != null) {
-                Modifier
-                    .clip(shape)
-                    .hazeBlur(
-                        input = HazeInput.Backdrop(hazeState),
-                        style = CapsuleDefaults.blurStyle(),
-                    )
-            } else {
-                Modifier
-            },
-        ),
+        modifier = modifier,
         shape = shape,
         color = Color.Transparent,
         border = BorderStroke(width = 1.dp, color = borderColor),
@@ -304,23 +286,9 @@ fun CapsuleHeader(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val topAppBarColors = TopAppBarDefaults.topAppBarColors()
-    val appBarContainerColor by animateColorAsState(
-        targetValue = lerp(
-            topAppBarColors.containerColor,
-            topAppBarColors.scrolledContainerColor,
-            scrollBehavior.state.overlappedFraction.fastCoerceIn(0f, 1f),
-        ),
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "appBarContainerColor",
-    )
     Column(
         modifier = modifier
-            .fillMaxWidth()
-            .hazeBlur(
-                input = HazeInput.Backdrop(hazeState),
-                style = CapsuleDefaults.blurStyle(tintColor = appBarContainerColor),
-            ),
+            .fillMaxWidth(),
         content = content,
     )
 }

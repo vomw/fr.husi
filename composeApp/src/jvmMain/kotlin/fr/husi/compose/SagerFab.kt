@@ -1,8 +1,5 @@
 package fr.husi.compose
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.FloatingActionButton
 import fr.husi.compose.material3.Icon
@@ -35,11 +32,7 @@ fun SagerFab(
         showSnackbar(StringOrRes.Res(Res.string.vpn_permission_denied))
     }
 
-    AnimatedVisibility(
-        visible = visible,
-        enter = scaleIn(),
-        exit = scaleOut(),
-    ) {
+    if (visible) {
         FloatingActionButton(
             onClick = {
                 if (state.canStop) {
