@@ -85,7 +85,7 @@ jobs:
             } > local.properties
           fi
 
-      - name: Build signed production variants for every ABI
+      - name: Build original and .vomw2 fork production variants
         run: |
           set -euo pipefail
           retry() {
@@ -113,18 +113,15 @@ jobs:
           retry 4 make aboutlibraries_android
           retry 3 make apk
 
-      - name: Normalize APK artifact names
-        shell: bash
-        run: |
-          set -euo pipefail
           mkdir -p dist
-          python3 - <<'PY'
+          normalize_apks() {
+            python3 - "$1" <<'PY'
           import json
           import pathlib
           import shutil
           import sys
 
-          root = pathlib.Path("androidApp/build/outputs")
+          root = pathlib.Path(sys.argv[1])
           properties = {}
           for line in pathlib.Path("husi.properties").read_text().splitlines():
               if "=" in line:
@@ -138,8 +135,7 @@ jobs:
           print("APK metadata files:", ", ".join(str(path) for path in metadata_files))
           for metadata in metadata_files:
               data = json.loads(metadata.read_text())
-              variant = data.get("variantName") or metadata.parent.name
-              variant = variant.lower()
+              variant = (data.get("variantName") or metadata.parent.name).lower()
               for element in data.get("elements", []):
                   source = metadata.parent / element["outputFile"]
                   if not source.is_file():
@@ -153,19 +149,54 @@ jobs:
                   shutil.copy2(source, destination)
                   found += 1
           if found == 0:
-              apk_files = sorted(root.rglob("*.apk"))
-              raise SystemExit(
-                  "No APK outputs were found; discovered APKs: " +
-                  ", ".join(str(path) for path in apk_files)
-              )
-          print(f"Prepared {found} APK artifacts")
+              raise SystemExit("No APK outputs were found under " + str(root))
+          print(f"Prepared {found} APK artifacts for {app_id}")
           PY
+          }
+
+          # Preserve the original APKs before rebuilding the checkout as the fork.
+          normalize_apks androidApp/build/outputs
+
+          python3 - <<'PY'
+          import pathlib
+          import re
+
+          metadata = pathlib.Path("husi.properties")
+          text = metadata.read_text()
+          text, count = re.subn(
+              r"(?m)^PACKAGE_NAME=(?!.*\.vomw2$)([^\r\n]+)",
+              lambda match: f"PACKAGE_NAME={match.group(1)}.vomw2",
+              text,
+              count=1,
+          )
+          if count != 1:
+              raise SystemExit("PACKAGE_NAME was not updated")
+          metadata.write_text(text)
+
+          # Give every localized app label its own visible fork identity.
+          for resource in pathlib.Path("composeApp/src").rglob("strings.xml"):
+              content = resource.read_text()
+              updated = re.sub(
+                  r'(<string\s+name="app_name"[^>]*>)(.*?)(</string>)',
+                  lambda match: match.group(1) + (
+                      match.group(2) if match.group(2).endswith(".vomw2")
+                      else match.group(2) + ".vomw2"
+                  ) + match.group(3),
+                  content,
+                  flags=re.DOTALL,
+              )
+              if updated != content:
+                  resource.write_text(updated)
+          PY
+
+          retry 3 make apk
+          normalize_apks androidApp/build/outputs
 
       - name: Upload Foss arm64-v8a APK
         uses: actions/upload-artifact@v7
         with:
           name: android-foss-arm64-v8a
-          path: dist/*-arm64-v8a-fossrelease.apk
+          path: dist/fr.husi-*-arm64-v8a-fossrelease.apk
           if-no-files-found: error
           compression-level: 9
 
@@ -173,7 +204,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: android-foss-armeabi-v7a
-          path: dist/*-armeabi-v7a-fossrelease.apk
+          path: dist/fr.husi-*-armeabi-v7a-fossrelease.apk
           if-no-files-found: error
           compression-level: 9
 
@@ -181,7 +212,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: android-foss-x86_64
-          path: dist/*-x86_64-fossrelease.apk
+          path: dist/fr.husi-*-x86_64-fossrelease.apk
           if-no-files-found: error
           compression-level: 9
 
@@ -189,7 +220,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: android-foss-x86
-          path: dist/*-x86-fossrelease.apk
+          path: dist/fr.husi-*-x86-fossrelease.apk
           if-no-files-found: error
           compression-level: 9
 
@@ -197,7 +228,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: android-play-arm64-v8a
-          path: dist/*-arm64-v8a-playrelease.apk
+          path: dist/fr.husi-*-arm64-v8a-playrelease.apk
           if-no-files-found: error
           compression-level: 9
 
@@ -205,7 +236,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: android-play-armeabi-v7a
-          path: dist/*-armeabi-v7a-playrelease.apk
+          path: dist/fr.husi-*-armeabi-v7a-playrelease.apk
           if-no-files-found: error
           compression-level: 9
 
@@ -213,7 +244,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: android-play-x86_64
-          path: dist/*-x86_64-playrelease.apk
+          path: dist/fr.husi-*-x86_64-playrelease.apk
           if-no-files-found: error
           compression-level: 9
 
@@ -221,6 +252,70 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: android-play-x86
-          path: dist/*-x86-playrelease.apk
+          path: dist/fr.husi-*-x86-playrelease.apk
+          if-no-files-found: error
+          compression-level: 9
+
+      - name: Upload .vomw2 Foss arm64-v8a APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-vomw2-foss-arm64-v8a
+          path: dist/fr.husi.vomw2-*-arm64-v8a-fossrelease.apk
+          if-no-files-found: error
+          compression-level: 9
+
+      - name: Upload .vomw2 Foss armeabi-v7a APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-vomw2-foss-armeabi-v7a
+          path: dist/fr.husi.vomw2-*-armeabi-v7a-fossrelease.apk
+          if-no-files-found: error
+          compression-level: 9
+
+      - name: Upload .vomw2 Foss x86_64 APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-vomw2-foss-x86_64
+          path: dist/fr.husi.vomw2-*-x86_64-fossrelease.apk
+          if-no-files-found: error
+          compression-level: 9
+
+      - name: Upload .vomw2 Foss x86 APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-vomw2-foss-x86
+          path: dist/fr.husi.vomw2-*-x86-fossrelease.apk
+          if-no-files-found: error
+          compression-level: 9
+
+      - name: Upload .vomw2 Play arm64-v8a APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-vomw2-play-arm64-v8a
+          path: dist/fr.husi.vomw2-*-arm64-v8a-playrelease.apk
+          if-no-files-found: error
+          compression-level: 9
+
+      - name: Upload .vomw2 Play armeabi-v7a APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-vomw2-play-armeabi-v7a
+          path: dist/fr.husi.vomw2-*-armeabi-v7a-playrelease.apk
+          if-no-files-found: error
+          compression-level: 9
+
+      - name: Upload .vomw2 Play x86_64 APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-vomw2-play-x86_64
+          path: dist/fr.husi.vomw2-*-x86_64-playrelease.apk
+          if-no-files-found: error
+          compression-level: 9
+
+      - name: Upload .vomw2 Play x86 APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-vomw2-play-x86
+          path: dist/fr.husi.vomw2-*-x86-playrelease.apk
           if-no-files-found: error
           compression-level: 9
